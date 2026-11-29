@@ -227,9 +227,9 @@ export default function AdminPage() {
 
   if (!isAuthenticated) {
     return (
-      <div className="max-w-md mx-auto px-4 py-20">
-        <div className="bg-[#121724] border border-white/10 rounded-3xl p-8 shadow-2xl relative overflow-hidden">
-          <div className="w-16 h-16 rounded-2xl bg-black/50 border border-white/10 p-2 mx-auto mb-4 flex items-center justify-center">
+      <div className="max-w-md mx-auto px-4 py-12 sm:py-20">
+        <div className="bg-[#121724] border border-white/10 rounded-2xl sm:rounded-3xl p-5 sm:p-8 shadow-2xl relative overflow-hidden">
+          <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-black/50 border border-white/10 p-2 mx-auto mb-4 flex items-center justify-center">
             <img
               src="/terra_tigers_logo.png"
               alt="Terra Tigers Logo"
@@ -237,7 +237,7 @@ export default function AdminPage() {
             />
           </div>
 
-          <h1 className="text-2xl font-black text-white text-center uppercase tracking-tight">
+          <h1 className="text-xl sm:text-2xl font-black text-white text-center uppercase tracking-tight">
             TERRA <span className="text-[#C97B36]">TIGERS</span>
           </h1>
           <p className="text-xs font-mono text-gray-400 text-center mt-1 mb-6">
@@ -246,7 +246,7 @@ export default function AdminPage() {
 
           <form onSubmit={handleLoginSubmit} className="space-y-4">
             <div>
-              <label className="block text-xs font-semibold text-gray-300 mb-1.5 uppercase font-mono">
+              <label className="block text-[11px] sm:text-xs font-semibold text-gray-300 mb-1.5 uppercase font-mono">
                 Admin Access PIN
               </label>
               <input
@@ -254,7 +254,7 @@ export default function AdminPage() {
                 value={adminPin}
                 onChange={(e) => setAdminPin(e.target.value)}
                 placeholder="Enter PIN (Default: TT2026ADMIN)"
-                className="w-full bg-[#0b0f17] border border-white/10 rounded-xl px-4 py-3 text-sm text-white focus:outline-none focus:border-[#C97B36] tracking-widest text-center font-mono"
+                className="w-full bg-[#0b0f17] border border-white/10 rounded-xl px-4 py-3 text-base sm:text-sm text-white focus:outline-none focus:border-[#C97B36] tracking-widest text-center font-mono"
                 required
               />
             </div>
@@ -478,23 +478,23 @@ export default function AdminPage() {
       )}
 
       {/* Filter and Search Bar */}
-      <div className="flex flex-col sm:flex-row gap-3">
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-3" />
+      <div className="flex flex-col sm:flex-row gap-2.5 sm:gap-3">
+        <div className="relative flex-1 min-w-0">
+          <Search className="w-4 h-4 text-gray-400 absolute left-3.5 top-3.5 sm:top-3" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search competitor name, ID, plate number, or email..."
-            className="w-full bg-[#121724] border border-white/10 rounded-xl pl-10 pr-4 py-2 text-xs text-white focus:outline-none focus:border-[#C97B36]"
+            placeholder="Search competitor, ID, plate, or email..."
+            className="w-full bg-[#121724] border border-white/10 rounded-xl pl-10 pr-4 py-2.5 sm:py-2 text-base sm:text-xs text-white focus:outline-none focus:border-[#C97B36]"
           />
         </div>
 
-        <div className="flex gap-2">
+        <div className="grid grid-cols-2 sm:flex gap-2">
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="bg-[#121724] border border-white/10 rounded-xl px-3 py-2 text-xs text-gray-200 focus:outline-none focus:border-[#C97B36] font-mono"
+            className="bg-[#121724] border border-white/10 rounded-xl px-3 py-2.5 sm:py-2 text-xs text-gray-200 focus:outline-none focus:border-[#C97B36] font-mono"
           >
             <option value="ALL">All Statuses</option>
             <option value="PENDING_VERIFICATION">Pending Scrutiny</option>
@@ -507,7 +507,7 @@ export default function AdminPage() {
           <select
             value={categoryFilter}
             onChange={(e) => setCategoryFilter(e.target.value)}
-            className="bg-[#121724] border border-white/10 rounded-xl px-3 py-2 text-xs text-gray-200 focus:outline-none focus:border-[#C97B36] font-mono"
+            className="bg-[#121724] border border-white/10 rounded-xl px-3 py-2.5 sm:py-2 text-xs text-gray-200 focus:outline-none focus:border-[#C97B36] font-mono"
           >
             <option value="ALL">All Classes</option>
             <option value="R1">Class R1</option>
@@ -706,24 +706,24 @@ export default function AdminPage() {
 
       {/* INSPECT MODAL */}
       {selectedRecord && (
-        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
-          <div className="bg-[#121724] border border-white/15 rounded-3xl max-w-2xl w-full p-6 max-h-[90vh] overflow-y-auto space-y-4 shadow-2xl">
+        <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-3 sm:p-4">
+          <div className="bg-[#121724] border border-white/15 rounded-2xl sm:rounded-3xl max-w-2xl w-full p-4 sm:p-6 max-h-[90vh] overflow-y-auto space-y-4 shadow-2xl">
             <div className="flex justify-between items-center border-b border-white/10 pb-3">
               <div>
-                <h2 className="text-xl font-black text-white flex items-center gap-2">
+                <h2 className="text-lg sm:text-xl font-black text-white flex items-center gap-2">
                   Competitor Dossier: <span className="text-[#C97B36] font-mono">{selectedRecord.id}</span>
                 </h2>
                 <span className="text-xs text-gray-400 font-mono">Championship Class {selectedRecord.category}</span>
               </div>
               <button
                 onClick={() => setSelectedRecord(null)}
-                className="text-gray-400 hover:text-white text-lg font-bold"
+                className="text-gray-400 hover:text-white text-lg font-bold p-1"
               >
                 ✕
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-4 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
               <div className="space-y-1">
                 <span className="text-gray-400 block font-semibold font-mono uppercase text-[10px]">Competitor:</span>
                 <p className="text-white text-sm font-bold">{selectedRecord.name}</p>

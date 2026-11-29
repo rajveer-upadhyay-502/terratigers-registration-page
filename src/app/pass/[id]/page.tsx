@@ -111,14 +111,14 @@ export default function PassPage() {
       </div>
 
       {/* Official Pass Badge Container */}
-      <div className="bg-[#121724] border-2 border-[#C97B36]/60 rounded-3xl p-6 sm:p-10 shadow-2xl relative overflow-hidden print:border-black print:text-black print:bg-white print:p-4">
+      <div className="bg-[#121724] border-2 border-[#C97B36]/60 rounded-2xl sm:rounded-3xl p-4 sm:p-8 md:p-10 shadow-2xl relative overflow-hidden print:border-black print:text-black print:bg-white print:p-4">
         {/* Decorative Stripe */}
         <div className="absolute top-0 left-0 right-0 h-2 bg-[#C97B36]" />
 
         {/* Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-white/10 pb-6 print:border-gray-300">
-          <div className="flex items-center gap-3.5">
-            <div className="w-14 h-14 rounded-2xl bg-black/40 border border-white/10 p-1.5 flex items-center justify-center flex-shrink-0">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 border-b border-white/10 pb-4 sm:pb-6 print:border-gray-300">
+          <div className="flex items-center gap-3">
+            <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-black/40 border border-white/10 p-1.5 flex items-center justify-center flex-shrink-0">
               <img
                 src="/terra_tigers_logo.png"
                 alt="Terra Tigers Logo"
@@ -126,23 +126,23 @@ export default function PassPage() {
               />
             </div>
             <div>
-              <span className="text-xl sm:text-2xl font-black text-white uppercase tracking-wider print:text-black flex items-center gap-2">
+              <span className="text-lg sm:text-2xl font-black text-white uppercase tracking-wider print:text-black flex items-center gap-1.5 sm:gap-2">
                 TERRA <span className="text-[#C97B36]">TIGERS</span>
-                <span className="text-xs px-2 py-0.5 rounded bg-[#C97B36]/20 text-[#C97B36] font-bold border border-[#C97B36]/30 print:border-black print:text-black font-mono">
+                <span className="text-[10px] sm:text-xs px-2 py-0.5 rounded bg-[#C97B36]/20 text-[#C97B36] font-bold border border-[#C97B36]/30 print:border-black print:text-black font-mono">
                   ESTD 2006
                 </span>
               </span>
-              <p className="text-[11px] text-gray-400 uppercase tracking-widest font-mono font-semibold print:text-gray-600">
+              <p className="text-[10px] sm:text-[11px] text-gray-400 uppercase tracking-widest font-mono font-semibold print:text-gray-600">
                 Official Scrutineering Competitor Pass
               </p>
             </div>
           </div>
 
           <div className="text-left sm:text-right">
-            <span className="text-[10px] text-gray-400 uppercase font-mono font-bold tracking-wider block print:text-gray-600">
+            <span className="text-[9px] sm:text-[10px] text-gray-400 uppercase font-mono font-bold tracking-wider block print:text-gray-600">
               Registration Number
             </span>
-            <span className="text-xl font-black font-mono text-[#C97B36] print:text-black">
+            <span className="text-lg sm:text-xl font-black font-mono text-[#C97B36] print:text-black">
               {record.id}
             </span>
           </div>
@@ -156,7 +156,7 @@ export default function PassPage() {
               <span className="text-[10px] uppercase font-mono font-bold tracking-widest text-[#C97B36] print:text-black">
                 Driver & Competitor
               </span>
-              <h2 className="text-2xl sm:text-3xl font-black text-white uppercase mt-0.5 print:text-black">
+              <h2 className="text-xl sm:text-3xl font-black text-white uppercase mt-0.5 print:text-black">
                 {record.name}
               </h2>
               <div className="flex flex-wrap gap-2 text-xs text-gray-300 mt-2 print:text-gray-700 font-mono">
@@ -169,7 +169,7 @@ export default function PassPage() {
             </div>
 
             {/* Vehicle & Class Badge */}
-            <div className="p-4 rounded-2xl bg-[#0b0f17] border border-white/10 print:border-gray-300 print:bg-gray-50 space-y-2">
+            <div className="p-3.5 sm:p-4 rounded-xl sm:rounded-2xl bg-[#0b0f17] border border-white/10 print:border-gray-300 print:bg-gray-50 space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold text-gray-400 uppercase print:text-gray-600 flex items-center gap-1.5 font-mono">
                   <Car className="w-4 h-4 text-[#C97B36]" /> Vehicle & Class
@@ -190,7 +190,7 @@ export default function PassPage() {
             </div>
 
             {/* Medical Readiness Badge */}
-            <div className="p-4 rounded-2xl bg-red-500/10 border border-red-500/30 print:border-red-300 space-y-1">
+            <div className="p-3.5 sm:p-4 rounded-xl sm:rounded-2xl bg-red-500/10 border border-red-500/30 print:border-red-300 space-y-1">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-red-400 uppercase flex items-center gap-1.5 print:text-red-700 font-mono">
                   <HeartPulse className="w-4 h-4" /> Medical Safety Flag
@@ -209,15 +209,15 @@ export default function PassPage() {
           </div>
 
           {/* Gate Check-in QR Code */}
-          <div className="flex flex-col items-center justify-center p-4 bg-white rounded-2xl text-center shadow-lg border border-gray-200">
+          <div className="flex flex-col items-center justify-center p-4 bg-white rounded-2xl text-center shadow-lg border border-gray-200 max-w-xs mx-auto w-full">
             {qrCodeData ? (
               <img
                 src={qrCodeData}
                 alt="Gate Pass QR"
-                className="w-44 h-44 object-contain rounded"
+                className="w-36 h-36 sm:w-44 sm:h-44 object-contain rounded"
               />
             ) : (
-              <div className="w-44 h-44 bg-gray-200 flex items-center justify-center text-xs text-gray-500">
+              <div className="w-36 h-36 sm:w-44 sm:h-44 bg-gray-200 flex items-center justify-center text-xs text-gray-500">
                 QR Loading
               </div>
             )}

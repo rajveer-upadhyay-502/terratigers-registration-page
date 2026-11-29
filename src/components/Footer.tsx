@@ -82,9 +82,9 @@ export default function Footer() {
           </div>
         </div>
 
-        <div className="pt-8 border-t border-white/5 flex flex-col sm:flex-row items-center justify-between gap-4 font-mono text-[11px] text-gray-500">
+        <div className="pt-8 border-t border-white/5 flex flex-col sm:flex-row items-center justify-between gap-4 font-mono text-[11px] text-gray-500 text-center sm:text-left">
           <p>© 2006–2026 Terra Tigers India. All rights reserved.</p>
-          <div className="flex items-center gap-4 text-gray-400">
+          <div className="flex flex-wrap items-center justify-center sm:justify-end gap-2 sm:gap-4 text-gray-400">
             <span>The Palar Challenge</span>
             <span>•</span>
             <span>4x4 Scrutiny System</span>
