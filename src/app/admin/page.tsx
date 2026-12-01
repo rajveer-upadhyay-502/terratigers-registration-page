@@ -54,18 +54,25 @@ export default function AdminPage() {
   // Action status message
   const [actionMsg, setActionMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
-  const fetchAdminData = async (pinToUse?: string) => {
+  const fetchAdminData = async (
+    pinToUse?: string,
+    withCaptcha?: { token: string; code: string }
+  ) => {
     const pin = pinToUse || adminPin;
     if (!pin) return;
 
     setLoading(true);
     setAuthError("");
     try {
-      const res = await fetch("/api/admin", {
-        headers: {
-          "x-admin-pin": pin,
-        },
-      });
+      const headers: Record<string, string> = {
+        "x-admin-pin": pin,
+      };
+      if (withCaptcha?.token && withCaptcha?.code) {
+        headers["x-captcha-token"] = withCaptcha.token;
+        headers["x-captcha-code"] = withCaptcha.code;
+      }
+
+      const res = await fetch("/api/admin", { headers });
 
       const data = await res.json();
       if (!res.ok) {
@@ -100,7 +107,7 @@ export default function AdminPage() {
       return;
     }
     setCaptchaError("");
-    fetchAdminData();
+    fetchAdminData(undefined, { token: captchaToken, code: captchaCode });
   };
 
   const handleAction = async (

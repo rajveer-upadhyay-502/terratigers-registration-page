@@ -40,6 +40,7 @@ export default function RegistrationPage() {
   const [otpSent, setOtpSent] = useState<boolean>(false);
   const [enteredOtp, setEnteredOtp] = useState<string>("");
   const [isOtpVerified, setIsOtpVerified] = useState<boolean>(false);
+  const [otpVerifiedToken, setOtpVerifiedToken] = useState<string>("");
   const [otpLoading, setOtpLoading] = useState<boolean>(false);
   const [otpMsg, setOtpMsg] = useState<string>("");
   const [devOtpCode, setDevOtpCode] = useState<string>("");
@@ -179,6 +180,9 @@ export default function RegistrationPage() {
       const data = await res.json();
       if (res.ok) {
         setIsOtpVerified(true);
+        if (data.otpVerifiedToken) {
+          setOtpVerifiedToken(data.otpVerifiedToken);
+        }
         setOtpMsg("Email verified successfully! You can now submit your registration.");
       } else {
         setOtpMsg(data.error || "Invalid OTP code.");
@@ -206,8 +210,7 @@ export default function RegistrationPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...formData,
-          captchaToken,
-          captchaCode,
+          otpVerifiedToken,
         }),
       });
 

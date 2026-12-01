@@ -12,13 +12,32 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const result = verifyEmailOtp(email, otp);
+    const challengeCookie = req.cookies.get("tt_otp_challenge")?.value;
+    const result = verifyEmailOtp(email, otp, challengeCookie);
 
     if (!result.valid) {
       return NextResponse.json({ error: result.message }, { status: 400 });
     }
 
-    return NextResponse.json({ success: true, message: result.message });
+    const response = NextResponse.json({
+      success: true,
+      message: result.message,
+      otpVerifiedToken: result.otpVerifiedToken,
+    });
+
+    // Clear used challenge cookie and set signed verification proof cookie
+    response.cookies.delete("tt_otp_challenge");
+    if (result.otpVerifiedToken) {
+      response.cookies.set("tt_otp_verified", result.otpVerifiedToken, {
+        httpOnly: true,
+        sameSite: "lax",
+        secure: process.env.NODE_ENV === "production",
+        maxAge: 1800,
+        path: "/",
+      });
+    }
+
+    return response;
   } catch (error: unknown) {
     console.error("API verify-otp error:", error);
     return NextResponse.json(

@@ -48,7 +48,7 @@ export default function Navbar() {
           </Link>
 
           {/* Desktop Nav Links (Visible on md and above) */}
-          <nav className="hidden md:flex items-center space-x-2 sm:space-x-3">
+          <nav className="hidden md:flex items-center space-x-2 sm:space-x-3 flex-shrink-0">
             {navLinks.map((item) => {
               const Icon = item.icon;
               const isActive = pathname === item.href;
@@ -56,13 +56,13 @@ export default function Navbar() {
                 <Link
                   key={item.href}
                   href={item.href}
-                  className={`flex items-center space-x-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all ${
+                  className={`flex items-center space-x-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-all ${
                     isActive
                       ? "bg-[#C97B36] text-white shadow-lg shadow-[#C97B36]/25"
                       : "bg-white/5 text-gray-300 hover:text-white hover:bg-white/10 border border-white/10 hover:border-[#C97B36]/40"
                   }`}
                 >
-                  <Icon className={`w-4 h-4 ${isActive ? "text-white" : "text-[#C97B36]"}`} />
+                  <Icon className={`w-4 h-4 flex-shrink-0 ${isActive ? "text-white" : "text-[#C97B36]"}`} />
                   <span>{item.label}</span>
                 </Link>
               );

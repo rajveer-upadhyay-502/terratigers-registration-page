@@ -6,30 +6,69 @@ import {
   isGoogleConfigured,
 } from "@/lib/storage";
 import { APP_CONFIG } from "@/lib/config";
-import { verifyCaptcha, checkRateLimit } from "@/lib/captcha";
+import {
+  verifyCaptcha,
+  checkRateLimit,
+  isRateLimitedOnly,
+  clearRateLimit,
+} from "@/lib/captcha";
 import { RegistrationStatus } from "@/types";
 
-function checkAdminAuth(req: NextRequest): { authenticated: boolean; rateLimited?: boolean; retryAfter?: number } {
+function checkAdminAuth(req: NextRequest): {
+  authenticated: boolean;
+  rateLimited?: boolean;
+  retryAfter?: number;
+} {
   const ip = req.headers.get("x-forwarded-for") || "admin_client";
   const pin = req.headers.get("x-admin-pin") || req.nextUrl.searchParams.get("pin");
-
-  // Check rate limit: Max 5 failed attempts per 2 minutes
   const rateKey = `admin_pin_attempts:${ip}`;
-  const rate = checkRateLimit(rateKey, 6, 120000);
 
-  if (!rate.allowed) {
-    return { authenticated: false, rateLimited: true, retryAfter: rate.retryAfterSeconds };
+  // First check if IP is currently locked out from prior failed attempts
+  const lockStatus = isRateLimitedOnly(rateKey, 6);
+  if (!lockStatus.allowed) {
+    return {
+      authenticated: false,
+      rateLimited: true,
+      retryAfter: lockStatus.retryAfterSeconds,
+    };
   }
 
   const matches = pin === APP_CONFIG.adminPin;
-  return { authenticated: matches };
+  if (!matches) {
+    // Only record failed PIN attempts toward the rate limit
+    const rate = checkRateLimit(rateKey, 6, 120000);
+    if (!rate.allowed) {
+      return {
+        authenticated: false,
+        rateLimited: true,
+        retryAfter: rate.retryAfterSeconds,
+      };
+    }
+    return { authenticated: false };
+  }
+
+  clearRateLimit(rateKey);
+  return { authenticated: true };
 }
 
 export async function GET(req: NextRequest) {
+  const captchaToken = req.headers.get("x-captcha-token");
+  const captchaCode = req.headers.get("x-captcha-code");
+
+  if (captchaToken && captchaCode) {
+    const captchaRes = verifyCaptcha(captchaCode, captchaToken);
+    if (!captchaRes.valid) {
+      return NextResponse.json(
+        { error: captchaRes.error || "Incorrect verification code. Please check and retry." },
+        { status: 400 }
+      );
+    }
+  }
+
   const auth = checkAdminAuth(req);
   if (auth.rateLimited) {
     return NextResponse.json(
-      { error: `Too many attempts. Please wait ${auth.retryAfter}s before retrying.` },
+      { error: `Too many failed attempts. Please wait ${auth.retryAfter}s before retrying.` },
       { status: 429 }
     );
   }
@@ -99,7 +138,7 @@ export async function POST(req: NextRequest) {
   const auth = checkAdminAuth(req);
   if (auth.rateLimited) {
     return NextResponse.json(
-      { error: `Too many attempts. Please wait ${auth.retryAfter}s before retrying.` },
+      { error: `Too many failed attempts. Please wait ${auth.retryAfter}s before retrying.` },
       { status: 429 }
     );
   }
@@ -113,7 +152,7 @@ export async function POST(req: NextRequest) {
     if (captchaToken && captchaCode) {
       const captchaRes = verifyCaptcha(captchaCode, captchaToken);
       if (!captchaRes.valid) {
-        return NextResponse.json({ error: captchaRes.error || "Captcha check failed" }, { status: 400 });
+        return NextResponse.json({ error: captchaRes.error || "Verification check failed" }, { status: 400 });
       }
     }
 

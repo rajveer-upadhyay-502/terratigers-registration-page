@@ -190,3 +190,26 @@ export function checkRateLimit(
     retryAfterSeconds: 0,
   };
 }
+
+export function isRateLimitedOnly(
+  identifier: string,
+  maxAttempts = 5
+): { allowed: boolean; retryAfterSeconds: number } {
+  const now = Date.now();
+  const entry = rateLimitMap.get(identifier);
+  if (!entry || now > entry.resetAt) {
+    if (entry && now > entry.resetAt) rateLimitMap.delete(identifier);
+    return { allowed: true, retryAfterSeconds: 0 };
+  }
+  if (entry.count >= maxAttempts) {
+    return {
+      allowed: false,
+      retryAfterSeconds: Math.ceil((entry.resetAt - now) / 1000),
+    };
+  }
+  return { allowed: true, retryAfterSeconds: 0 };
+}
+
+export function clearRateLimit(identifier: string): void {
+  rateLimitMap.delete(identifier);
+}

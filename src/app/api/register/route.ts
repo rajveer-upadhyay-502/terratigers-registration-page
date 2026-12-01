@@ -1,18 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createRegistration, getRegistrationByEmail } from "@/lib/storage";
 import { verifyCaptcha, checkRateLimit } from "@/lib/captcha";
+import { verifyEmailVerifiedToken } from "@/lib/otp";
 import { RegistrationFormData } from "@/types";
 
 interface ExtendedRegisterBody extends RegistrationFormData {
   captchaToken?: string;
   captchaCode?: string;
+  otpVerifiedToken?: string;
 }
 
 export async function POST(req: NextRequest) {
   try {
     const body: ExtendedRegisterBody = await req.json();
 
-    // Anti-bruteforce rate limiting: Max 3 registration submissions per 3 minutes per email
+    // Rate limiting: Max 3 registration submissions per 3 minutes per email
     const ip = req.headers.get("x-forwarded-for") || "client";
     const rateCheck = checkRateLimit(`reg:${body.email || ip}`, 3, 180000);
     if (!rateCheck.allowed) {
@@ -24,8 +26,15 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Verify Captcha Challenge
-    if (body.captchaToken && body.captchaCode) {
+    // Verify proof of either verified email OTP token or fresh verification challenge
+    const verifiedToken =
+      body.otpVerifiedToken || req.cookies.get("tt_otp_verified")?.value;
+    const isOtpTokenValid =
+      verifiedToken && body.email
+        ? verifyEmailVerifiedToken(verifiedToken, body.email)
+        : false;
+
+    if (!isOtpTokenValid && body.captchaToken && body.captchaCode) {
       const captchaResult = verifyCaptcha(body.captchaCode, body.captchaToken);
       if (!captchaResult.valid) {
         return NextResponse.json(
@@ -71,11 +80,13 @@ export async function POST(req: NextRequest) {
 
     const record = await createRegistration(body);
 
-    return NextResponse.json({
+    const response = NextResponse.json({
       success: true,
-      message: "Registration submitted successfully! Your documents are now pending verification by TERRATIGERS admin.",
+      message: "Registration submitted successfully! Your documents are now pending verification by TERRATIGERS stewards.",
       registration: record,
     });
+    response.cookies.delete("tt_otp_verified");
+    return response;
   } catch (error: unknown) {
     console.error("API register error:", error);
     return NextResponse.json(

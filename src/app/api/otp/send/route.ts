@@ -13,8 +13,8 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Rate limiting: max 4 OTP requests per 2 minutes per email
-    const rateCheck = checkRateLimit(`otp:${email.trim().toLowerCase()}`, 4, 120000);
+    // Rate limiting: max 5 OTP requests per 2 minutes per email
+    const rateCheck = checkRateLimit(`otp:${email.trim().toLowerCase()}`, 5, 120000);
     if (!rateCheck.allowed) {
       return NextResponse.json(
         {
@@ -24,7 +24,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Verify Captcha challenge if provided
+    // Verify challenge if provided
     if (captchaToken && captchaCode) {
       const captchaResult = verifyCaptcha(captchaCode, captchaToken);
       if (!captchaResult.valid) {
@@ -36,7 +36,22 @@ export async function POST(req: NextRequest) {
     }
 
     const result = await sendEmailOtp(email);
-    return NextResponse.json(result);
+    const response = NextResponse.json({
+      success: result.success,
+      message: result.message,
+      ...(result.devOtp ? { devOtp: result.devOtp } : {}),
+    });
+
+    // Store signed challenge token in HttpOnly cookie so verification works across serverless instances
+    response.cookies.set("tt_otp_challenge", result.challengeToken, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      maxAge: 600,
+      path: "/",
+    });
+
+    return response;
   } catch (error: unknown) {
     console.error("API send-otp error:", error);
     return NextResponse.json(
