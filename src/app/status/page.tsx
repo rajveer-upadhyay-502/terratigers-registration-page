@@ -100,11 +100,50 @@ function StatusContent() {
   const handleScreenshotChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    setScreenshotFileName(file.name);
+    if (file.size > 10 * 1024 * 1024) {
+      alert("Screenshot exceeds 10MB limit.");
+      return;
+    }
 
     const reader = new FileReader();
     reader.onload = () => {
-      setScreenshotBase64(reader.result as string);
+      const result = reader.result as string;
+      if (!file.type.startsWith("image/") || file.size <= 350 * 1024) {
+        setScreenshotFileName(file.name);
+        setScreenshotBase64(result);
+        return;
+      }
+      const img = new Image();
+      img.onload = () => {
+        const maxDim = 1200;
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          if (width > height) {
+            height = Math.round((height * maxDim) / width);
+            width = maxDim;
+          } else {
+            width = Math.round((width * maxDim) / height);
+            height = maxDim;
+          }
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext("2d");
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, width, height);
+          setScreenshotFileName(file.name.replace(/\.[^.]+$/, ".jpg"));
+          setScreenshotBase64(canvas.toDataURL("image/jpeg", 0.8));
+        } else {
+          setScreenshotFileName(file.name);
+          setScreenshotBase64(result);
+        }
+      };
+      img.onerror = () => {
+        setScreenshotFileName(file.name);
+        setScreenshotBase64(result);
+      };
+      img.src = result;
     };
     reader.readAsDataURL(file);
   };

@@ -70,6 +70,40 @@ To have competitor documents (Driving License & Insurance) upload directly into 
    `https://drive.google.com/drive/folders/`**`1a2b3c4d5e6f7g8h9i0jKlMnOpQrStUvW`**
    The string after `/folders/` is your **`GOOGLE_DRIVE_FOLDER_ID`**.
 
+### Part 3B: Personal Google Drive Upload Bridge (Required for standard `@gmail.com` Drives)
+
+> Google Cloud Service Accounts have `0 bytes` of personal Drive storage quota unless you use a Google Workspace **Shared Drive**. To upload documents directly into a regular `@gmail.com` Drive folder:
+
+1. Open your Google Sheet → click **Extensions → Apps Script**.
+2. Paste this code into `Code.gs`:
+   ```javascript
+   function doPost(e) {
+     try {
+       var data = JSON.parse(e.postData.contents);
+       var folderId = data.folderId;
+       var folder = folderId ? DriveApp.getFolderById(folderId) : DriveApp.getRootFolder();
+       var blob = Utilities.newBlob(Utilities.base64Decode(data.base64), data.mimeType || "application/octet-stream", data.fileName);
+       var file = folder.createFile(blob);
+       file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+       return ContentService.createTextOutput(JSON.stringify({
+         success: true,
+         fileId: file.getId(),
+         webViewLink: "https://drive.google.com/file/d/" + file.getId() + "/view"
+       })).setMimeType(ContentService.MimeType.JSON);
+     } catch (err) {
+       return ContentService.createTextOutput(JSON.stringify({
+         success: false,
+         error: err.toString()
+       })).setMimeType(ContentService.MimeType.JSON);
+     }
+   }
+   ```
+3. Click **Deploy → New deployment → Web app**:
+   - Execute as: **Me**
+   - Who has access: **Anyone**
+4. Authorize once and copy the **Web App URL** into `GOOGLE_DRIVE_WEBHOOK_URL` in `.env.local` and your Vercel Environment Variables.
+5. *(Note: Even if `GOOGLE_DRIVE_WEBHOOK_URL` is omitted, the portal automatically stores uploaded files in a hidden `_Files` tab inside your Google Sheet and serves them cleanly via `/api/files/...` on the website.)*
+
 ---
 
 ### Part 4: Put Credentials into `.env.local`

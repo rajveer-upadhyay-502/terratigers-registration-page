@@ -2,7 +2,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { Readable } from "stream";
-import { google } from "googleapis";
+import { google, sheets_v4 } from "googleapis";
 import { APP_CONFIG } from "./config";
 import {
   RegistrationRecord,
@@ -13,6 +13,9 @@ import {
   FuelType,
   RallyCategory,
 } from "@/types";
+
+const FILES_SHEET_TITLE = "_Files";
+const SHEET_CHUNK_SIZE = 45000; // Google Sheets cell limit is 50,000 chars
 
 const SHEET_HEADERS = [
   "ID",
@@ -51,6 +54,7 @@ const SHEET_HEADERS = [
 
 // In-memory fallback cache for serverless runtimes when local FS is read-only and Sheets is unconfigured
 let memoryCache: RegistrationRecord[] = [];
+const memoryFiles = new Map<string, { buffer: Buffer; mimeType: string; fileName: string }>();
 
 function getWritableDataDir(): string {
   const localDataDir = path.join(process.cwd(), "data");
@@ -67,7 +71,7 @@ function getWritableDataDir(): string {
         fs.mkdirSync(tmpDataDir, { recursive: true });
       }
     } catch {
-      // Ignore if tmp creation fails
+      // Ignore
     }
     return tmpDataDir;
   }
@@ -131,7 +135,7 @@ export function isGoogleConfigured(): boolean {
   );
 }
 
-// Google Auth Client
+// Google Service Account Auth Client
 function getGoogleAuth() {
   if (!isGoogleConfigured()) return null;
   return new google.auth.JWT({
@@ -142,6 +146,75 @@ function getGoogleAuth() {
       "https://www.googleapis.com/auth/drive",
     ],
   });
+}
+
+// Optional OAuth2 User Auth Client (for personal Google Drive uploads)
+function getGoogleOAuthDriveClient() {
+  const { oauthClientId, oauthClientSecret, oauthRefreshToken } = APP_CONFIG.google;
+  if (!oauthClientId || !oauthClientSecret || !oauthRefreshToken) return null;
+  const oauth2Client = new google.auth.OAuth2(oauthClientId, oauthClientSecret);
+  oauth2Client.setCredentials({ refresh_token: oauthRefreshToken });
+  return google.drive({ version: "v3", auth: oauth2Client });
+}
+
+// Ensure first sheet has >= 35 columns and optional hidden _Files tab exists
+async function ensureSpreadsheetStructure(
+  sheets: sheets_v4.Sheets,
+  spreadsheetId: string,
+  ensureFilesTab = false
+): Promise<string> {
+  const meta = await sheets.spreadsheets.get({
+    spreadsheetId,
+    fields: "sheets.properties",
+  });
+
+  const sheetList = meta.data.sheets || [];
+  const firstSheet = sheetList[0]?.properties;
+  const firstSheetTitle = firstSheet?.title || "Sheet1";
+
+  const requests: sheets_v4.Schema$Request[] = [];
+
+  if (firstSheet && (firstSheet.gridProperties?.columnCount || 0) < 35) {
+    requests.push({
+      updateSheetProperties: {
+        properties: {
+          sheetId: firstSheet.sheetId,
+          gridProperties: {
+            columnCount: 35,
+            rowCount: Math.max(firstSheet.gridProperties?.rowCount || 1000, 1000),
+          },
+        },
+        fields: "gridProperties(columnCount,rowCount)",
+      },
+    });
+  }
+
+  if (ensureFilesTab) {
+    const hasFilesTab = sheetList.some((s) => s.properties?.title === FILES_SHEET_TITLE);
+    if (!hasFilesTab) {
+      requests.push({
+        addSheet: {
+          properties: {
+            title: FILES_SHEET_TITLE,
+            hidden: true,
+            gridProperties: {
+              rowCount: 1000,
+              columnCount: 120,
+            },
+          },
+        },
+      });
+    }
+  }
+
+  if (requests.length > 0) {
+    await sheets.spreadsheets.batchUpdate({
+      spreadsheetId,
+      requestBody: { requests },
+    });
+  }
+
+  return firstSheetTitle;
 }
 
 function rowToRecord(row: string[]): RegistrationRecord {
@@ -244,14 +317,12 @@ async function readFromGoogleSheet(): Promise<RegistrationRecord[] | null> {
     const rows = res.data.values || [];
     if (rows.length === 0) return [];
 
-    // Skip header row if present
     const startIndex = rows[0]?.[0]?.toString().trim().toUpperCase() === "ID" ? 1 : 0;
     const records = rows
       .slice(startIndex)
       .filter((r) => r && r[0] && String(r[0]).trim() !== "")
       .map((r) => rowToRecord(r.map((cell) => String(cell ?? ""))));
 
-    // Sort newest first by createdAt
     records.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
     writeLocalRegistrations(records);
     return records;
@@ -261,76 +332,239 @@ async function readFromGoogleSheet(): Promise<RegistrationRecord[] | null> {
   }
 }
 
-// Helper: Upload file to Google Drive or fallback to writable uploads directory
+// Save file binary (as base64 chunks) into hidden _Files tab in Google Sheets
+async function saveFileToSheetStore(
+  fileKey: string,
+  fileName: string,
+  mimeType: string,
+  rawBase64: string
+): Promise<boolean> {
+  const auth = getGoogleAuth();
+  if (!auth || !APP_CONFIG.google.sheetId) return false;
+
+  try {
+    const sheets = google.sheets({ version: "v4", auth });
+    const sheetId = APP_CONFIG.google.sheetId;
+    await ensureSpreadsheetStructure(sheets, sheetId, true);
+
+    const chunks: string[] = [];
+    for (let i = 0; i < rawBase64.length; i += SHEET_CHUNK_SIZE) {
+      chunks.push(rawBase64.slice(i, i + SHEET_CHUNK_SIZE));
+    }
+
+    const row = [fileKey, fileName, mimeType, new Date().toISOString(), ...chunks];
+
+    await sheets.spreadsheets.values.append({
+      spreadsheetId: sheetId,
+      range: `${FILES_SHEET_TITLE}!A:DZ`,
+      valueInputOption: "RAW",
+      requestBody: { values: [row] },
+    });
+
+    return true;
+  } catch (err) {
+    console.error("[Sheet File Store Error]:", err);
+    return false;
+  }
+}
+
+// Retrieve stored file from memory, Google Sheet _Files tab, or local/tmp disk
+export async function getStoredFile(
+  fileKey: string
+): Promise<{ buffer: Buffer; mimeType: string; fileName: string } | null> {
+  // 1. Check in-memory cache
+  const mem = memoryFiles.get(fileKey);
+  if (mem) return mem;
+
+  // 2. Check local public/uploads or os.tmpdir uploads
+  const candidates = [
+    path.join(process.cwd(), "public", "uploads", fileKey),
+    path.join(os.tmpdir(), "terratigers-uploads", fileKey),
+  ];
+  for (const p of candidates) {
+    try {
+      if (fs.existsSync(p)) {
+        const buffer = fs.readFileSync(p);
+        const ext = path.extname(fileKey).toLowerCase();
+        const mimeType =
+          ext === ".pdf"
+            ? "application/pdf"
+            : ext === ".png"
+              ? "image/png"
+              : ext === ".webp"
+                ? "image/webp"
+                : "image/jpeg";
+        return { buffer, mimeType, fileName: fileKey };
+      }
+    } catch {
+      // Ignore
+    }
+  }
+
+  // 3. Check Google Sheet _Files tab
+  const auth = getGoogleAuth();
+  if (auth && APP_CONFIG.google.sheetId) {
+    try {
+      const sheets = google.sheets({ version: "v4", auth });
+      const res = await sheets.spreadsheets.values.get({
+        spreadsheetId: APP_CONFIG.google.sheetId,
+        range: `${FILES_SHEET_TITLE}!A:DZ`,
+      });
+      const rows = res.data.values || [];
+      const match = rows.find((r) => r && r[0] === fileKey);
+      if (match) {
+        const fileName = String(match[1] || fileKey);
+        const mimeType = String(match[2] || "application/octet-stream");
+        const base64 = match.slice(4).join("");
+        const buffer = Buffer.from(base64, "base64");
+        const result = { buffer, mimeType, fileName };
+        memoryFiles.set(fileKey, result);
+        return result;
+      }
+    } catch (err) {
+      console.error("[Sheet File Retrieve Error]:", err);
+    }
+  }
+
+  return null;
+}
+
+// Upload via Google Apps Script Web App (supports personal Google Drive folders)
+async function uploadViaAppsScript(
+  fileName: string,
+  mimeType: string,
+  rawBase64: string
+): Promise<string | null> {
+  const webhookUrl = APP_CONFIG.google.driveWebhookUrl;
+  if (!webhookUrl) return null;
+
+  try {
+    const res = await fetch(webhookUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        fileName,
+        mimeType,
+        base64: rawBase64,
+        folderId: APP_CONFIG.google.driveFolderId,
+      }),
+      redirect: "follow",
+    });
+
+    const text = await res.text();
+    const data = JSON.parse(text);
+    if (data.success && (data.webViewLink || data.fileId)) {
+      return (
+        data.webViewLink ||
+        `https://drive.google.com/file/d/${data.fileId}/view`
+      );
+    }
+    console.error("[Apps Script Upload Error]:", data);
+  } catch (err) {
+    console.error("[Apps Script Request Failed]:", err);
+  }
+  return null;
+}
+
+// Helper: Upload file to Google Drive, Sheet _Files fallback, or local uploads
 export async function uploadFile(
   base64Data: string,
   fileName: string,
-  participantId: string
+  participantId: string,
+  originUrl?: string
 ): Promise<string> {
-  const matches = base64Data.match(/^data:([A-Za-z-+/]+);base64,(.+)$/);
+  const matches = base64Data.match(/^data:([^;]+);base64,(.+)$/);
   const mimeType = matches ? matches[1] : "application/octet-stream";
   const rawBase64 = matches ? matches[2] : base64Data;
   const buffer = Buffer.from(rawBase64, "base64");
 
   const sanitizedFileName = `${participantId}_${Date.now()}_${fileName.replace(/[^a-zA-Z0-9.-]/g, "_")}`;
+  memoryFiles.set(sanitizedFileName, { buffer, mimeType, fileName: sanitizedFileName });
 
-  const auth = getGoogleAuth();
-  if (auth && APP_CONFIG.google.driveFolderId) {
-    try {
-      const drive = google.drive({ version: "v3", auth });
-      const stream = new Readable();
-      stream.push(buffer);
-      stream.push(null);
+  // 1. Try Apps Script Webhook (best for personal Google Drive folders)
+  const appsScriptUrl = await uploadViaAppsScript(sanitizedFileName, mimeType, rawBase64);
+  if (appsScriptUrl) return appsScriptUrl;
 
-      const response = await drive.files.create({
-        requestBody: {
-          name: sanitizedFileName,
-          parents: [APP_CONFIG.google.driveFolderId],
-        },
-        media: {
-          mimeType,
-          body: stream,
-        },
-        supportsAllDrives: true,
-        fields: "id, webViewLink, webContentLink",
-      });
+  // 2. Try Google OAuth2 Drive Client or Service Account Drive Client
+  const oauthDrive = getGoogleOAuthDriveClient();
+  const saAuth = getGoogleAuth();
+  const driveClients = [
+    ...(oauthDrive ? [oauthDrive] : []),
+    ...(saAuth ? [google.drive({ version: "v3", auth: saAuth })] : []),
+  ];
 
-      const fileId = response.data.id;
-      if (fileId) {
-        try {
-          await drive.permissions.create({
-            fileId,
-            supportsAllDrives: true,
-            requestBody: {
-              role: "reader",
-              type: "anyone",
-            },
-          });
-        } catch (permErr) {
-          console.warn("[Google Drive Permission Warning]:", permErr);
+  if (APP_CONFIG.google.driveFolderId) {
+    for (const drive of driveClients) {
+      try {
+        const stream = new Readable();
+        stream.push(buffer);
+        stream.push(null);
+
+        const response = await drive.files.create({
+          requestBody: {
+            name: sanitizedFileName,
+            parents: [APP_CONFIG.google.driveFolderId],
+          },
+          media: {
+            mimeType,
+            body: stream,
+          },
+          supportsAllDrives: true,
+          fields: "id, webViewLink, webContentLink",
+        });
+
+        const fileId = response.data.id;
+        if (fileId) {
+          try {
+            await drive.permissions.create({
+              fileId,
+              supportsAllDrives: true,
+              requestBody: {
+                role: "reader",
+                type: "anyone",
+              },
+            });
+          } catch (permErr) {
+            console.warn("[Google Drive Permission Warning]:", permErr);
+          }
         }
-      }
 
-      return (
-        response.data.webViewLink ||
-        response.data.webContentLink ||
-        `https://drive.google.com/file/d/${fileId}/view`
-      );
-    } catch (err) {
-      console.error("[Google Drive Upload Error, falling back to local]:", err);
+        return (
+          response.data.webViewLink ||
+          response.data.webContentLink ||
+          `https://drive.google.com/file/d/${fileId}/view`
+        );
+      } catch (err: any) {
+        console.warn("[Google Drive Upload Fallback]:", err?.message || err);
+      }
     }
   }
 
-  // Fallback to writable local/tmp directory
+  // 3. Save locally if writable (helps local dev speed)
   try {
-    const { dir, isPublic } = getWritableUploadsDir();
-    const filePath = path.join(dir, sanitizedFileName);
-    fs.writeFileSync(filePath, buffer);
-    return isPublic ? `/uploads/${sanitizedFileName}` : `local-tmp://${sanitizedFileName}`;
-  } catch (fsErr) {
-    console.error("[Local Upload Warning]:", fsErr);
-    return "";
+    const { dir } = getWritableUploadsDir();
+    fs.writeFileSync(path.join(dir, sanitizedFileName), buffer);
+  } catch {
+    // Non-fatal on read-only serverless
   }
+
+  // 4. Persist file chunks in Google Sheet _Files tab so website (/api/files/[id]) serves it reliably on Vercel
+  if (isGoogleConfigured()) {
+    const savedInSheet = await saveFileToSheetStore(
+      sanitizedFileName,
+      sanitizedFileName,
+      mimeType,
+      rawBase64
+    );
+    if (savedInSheet) {
+      const apiPath = `/api/files/${encodeURIComponent(sanitizedFileName)}`;
+      return originUrl ? `${originUrl}${apiPath}` : apiPath;
+    }
+  }
+
+  // 5. Fallback API path
+  const apiPath = `/api/files/${encodeURIComponent(sanitizedFileName)}`;
+  return originUrl ? `${originUrl}${apiPath}` : apiPath;
 }
 
 // Read all registrations (Google Sheets primary when configured, local fallback)
@@ -352,11 +586,12 @@ async function syncToGoogleSheet(record: RegistrationRecord): Promise<void> {
   try {
     const sheets = google.sheets({ version: "v4", auth });
     const sheetId = APP_CONFIG.google.sheetId;
+    const sheetTitle = await ensureSpreadsheetStructure(sheets, sheetId, false);
 
     // Check if header row exists
     const headerCheck = await sheets.spreadsheets.values.get({
       spreadsheetId: sheetId,
-      range: "A1:AF1",
+      range: `${sheetTitle}!A1:AF1`,
     });
 
     if (
@@ -366,7 +601,7 @@ async function syncToGoogleSheet(record: RegistrationRecord): Promise<void> {
     ) {
       await sheets.spreadsheets.values.update({
         spreadsheetId: sheetId,
-        range: "A1:AF1",
+        range: `${sheetTitle}!A1:AF1`,
         valueInputOption: "RAW",
         requestBody: { values: [SHEET_HEADERS] },
       });
@@ -377,7 +612,7 @@ async function syncToGoogleSheet(record: RegistrationRecord): Promise<void> {
     // Find if row with this ID already exists
     const allRows = await sheets.spreadsheets.values.get({
       spreadsheetId: sheetId,
-      range: "A:A",
+      range: `${sheetTitle}!A:A`,
     });
 
     const existingRows = allRows.data.values || [];
@@ -386,14 +621,14 @@ async function syncToGoogleSheet(record: RegistrationRecord): Promise<void> {
     if (rowIndex > -1) {
       await sheets.spreadsheets.values.update({
         spreadsheetId: sheetId,
-        range: `A${rowIndex + 1}:AF${rowIndex + 1}`,
+        range: `${sheetTitle}!A${rowIndex + 1}:AF${rowIndex + 1}`,
         valueInputOption: "USER_ENTERED",
         requestBody: { values: [row] },
       });
     } else {
       await sheets.spreadsheets.values.append({
         spreadsheetId: sheetId,
-        range: "A:AF",
+        range: `${sheetTitle}!A:AF`,
         valueInputOption: "USER_ENTERED",
         requestBody: { values: [row] },
       });
@@ -419,7 +654,8 @@ function generateRegistrationId(existing: RegistrationRecord[]): string {
 
 // Create new registration
 export async function createRegistration(
-  data: RegistrationFormData
+  data: RegistrationFormData,
+  originUrl?: string
 ): Promise<RegistrationRecord> {
   const all = await getAllRegistrations();
   const id = generateRegistrationId(all);
@@ -430,7 +666,8 @@ export async function createRegistration(
     dlUrl = await uploadFile(
       data.drivingLicenseFileBase64,
       data.drivingLicenseFileName || "driving_license.jpg",
-      id
+      id,
+      originUrl
     );
   }
 
@@ -439,7 +676,8 @@ export async function createRegistration(
     insuranceUrl = await uploadFile(
       data.insuranceFileBase64,
       data.insuranceFileName || "insurance_policy.pdf",
-      id
+      id,
+      originUrl
     );
   }
 
@@ -477,7 +715,6 @@ export async function createRegistration(
   all.unshift(newRecord);
   writeLocalRegistrations(all);
 
-  // Await Google Sheets sync so serverless functions finish before closing
   await syncToGoogleSheet(newRecord);
 
   return newRecord;
@@ -531,7 +768,8 @@ export async function submitPaymentDetails(
   utrNumber: string,
   amount: number,
   screenshotBase64?: string,
-  screenshotFileName?: string
+  screenshotFileName?: string,
+  originUrl?: string
 ): Promise<RegistrationRecord | null> {
   const all = await getAllRegistrations();
   const index = all.findIndex((r) => r.id.toLowerCase() === id.trim().toLowerCase());
@@ -543,7 +781,8 @@ export async function submitPaymentDetails(
     screenshotUrl = await uploadFile(
       screenshotBase64,
       screenshotFileName || "payment_receipt.jpg",
-      id
+      id,
+      originUrl
     );
   }
 

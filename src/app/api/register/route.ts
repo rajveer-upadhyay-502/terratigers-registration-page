@@ -78,7 +78,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const record = await createRegistration(body);
+    const record = await createRegistration(body, req.nextUrl.origin);
 
     const response = NextResponse.json({
       success: true,

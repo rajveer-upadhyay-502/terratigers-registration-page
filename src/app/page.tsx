@@ -90,36 +90,87 @@ export default function RegistrationPage() {
     setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
-  const handleFileChange = (
+  const compressImageIfNeeded = (file: File): Promise<string> => {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error("Failed to read file"));
+      reader.onload = () => {
+        const result = reader.result as string;
+        if (!file.type.startsWith("image/") || file.size <= 350 * 1024) {
+          resolve(result);
+          return;
+        }
+        const img = new Image();
+        img.onload = () => {
+          const maxDim = 1400;
+          let { width, height } = img;
+          if (width > maxDim || height > maxDim) {
+            if (width > height) {
+              height = Math.round((height * maxDim) / width);
+              width = maxDim;
+            } else {
+              width = Math.round((width * maxDim) / height);
+              height = maxDim;
+            }
+          }
+          const canvas = document.createElement("canvas");
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext("2d");
+          if (!ctx) {
+            resolve(result);
+            return;
+          }
+          ctx.drawImage(img, 0, 0, width, height);
+          resolve(canvas.toDataURL("image/jpeg", 0.8));
+        };
+        img.onerror = () => resolve(result);
+        img.src = result;
+      };
+      reader.readAsDataURL(file);
+    });
+  };
+
+  const handleFileChange = async (
     e: React.ChangeEvent<HTMLInputElement>,
     type: "dl" | "insurance"
   ) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (file.size > 8 * 1024 * 1024) {
-      alert("File size exceeds 8MB limit. Please upload a smaller image or PDF.");
+    if (!file.type.startsWith("image/") && file.size > 3 * 1024 * 1024) {
+      alert("PDF size exceeds 3MB limit. Please upload a smaller PDF or clear photo.");
       return;
     }
 
-    const reader = new FileReader();
-    reader.onload = () => {
-      const base64 = reader.result as string;
+    if (file.size > 12 * 1024 * 1024) {
+      alert("File size exceeds 12MB limit. Please upload a smaller image or PDF.");
+      return;
+    }
+
+    try {
+      const base64 = await compressImageIfNeeded(file);
+      const outName =
+        file.type.startsWith("image/") && file.size > 350 * 1024
+          ? file.name.replace(/\.[^.]+$/, ".jpg")
+          : file.name;
+
       if (type === "dl") {
         setFormData((prev) => ({
           ...prev,
           drivingLicenseFileBase64: base64,
-          drivingLicenseFileName: file.name,
+          drivingLicenseFileName: outName,
         }));
       } else {
         setFormData((prev) => ({
           ...prev,
           insuranceFileBase64: base64,
-          insuranceFileName: file.name,
+          insuranceFileName: outName,
         }));
       }
-    };
-    reader.readAsDataURL(file);
+    } catch {
+      alert("Could not read selected file. Please try another file.");
+    }
   };
 
   const handleSendOtp = async () => {

@@ -32,7 +32,8 @@ export async function POST(req: NextRequest) {
       utrNumber,
       amount || 0,
       screenshotBase64,
-      screenshotFileName
+      screenshotFileName,
+      req.nextUrl.origin
     );
 
     return NextResponse.json({
