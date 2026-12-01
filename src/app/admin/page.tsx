@@ -134,8 +134,15 @@ export default function AdminPage() {
         throw new Error(data.error || `Failed to execute ${action}`);
       }
 
-      setActionMsg({ type: "success", text: `Action successful for ${id}` });
-      setTimeout(() => setActionMsg(null), 4000);
+      const emailStatusNote =
+        action === "approve" || action === "reject" || action === "confirm_payment"
+          ? data.emailSent
+            ? " Notification email sent to participant."
+            : " (Status updated, but notification email could not be sent.)"
+          : "";
+
+      setActionMsg({ type: "success", text: `Action successful for ${id}.${emailStatusNote}` });
+      setTimeout(() => setActionMsg(null), 5000);
 
       setRejectModalRecord(null);
       setRejectionReason("");

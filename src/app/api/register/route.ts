@@ -1,12 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createRegistration, getRegistrationByEmail } from "@/lib/storage";
-import { verifyCaptcha, checkRateLimit } from "@/lib/captcha";
+import { checkRateLimit } from "@/lib/captcha";
 import { verifyEmailVerifiedToken } from "@/lib/otp";
 import { RegistrationFormData } from "@/types";
 
 interface ExtendedRegisterBody extends RegistrationFormData {
-  captchaToken?: string;
-  captchaCode?: string;
   otpVerifiedToken?: string;
 }
 
@@ -14,9 +12,17 @@ export async function POST(req: NextRequest) {
   try {
     const body: ExtendedRegisterBody = await req.json();
 
-    // Rate limiting: Max 3 registration submissions per 3 minutes per email
+    // Validation checks
+    if (!body.name || !body.email || !body.phone) {
+      return NextResponse.json(
+        { error: "Name, email, and phone number are required." },
+        { status: 400 }
+      );
+    }
+
+    // Rate limiting: Max 6 registration submissions per 3 minutes per email
     const ip = req.headers.get("x-forwarded-for") || "client";
-    const rateCheck = checkRateLimit(`reg:${body.email || ip}`, 3, 180000);
+    const rateCheck = checkRateLimit(`reg:${body.email.trim().toLowerCase() || ip}`, 6, 180000);
     if (!rateCheck.allowed) {
       return NextResponse.json(
         {
@@ -26,28 +32,19 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Verify proof of either verified email OTP token or fresh verification challenge
+    // Strictly verify that the email being registered matches the verified OTP token
     const verifiedToken =
       body.otpVerifiedToken || req.cookies.get("tt_otp_verified")?.value;
-    const isOtpTokenValid =
-      verifiedToken && body.email
-        ? verifyEmailVerifiedToken(verifiedToken, body.email)
-        : false;
+    const isOtpTokenValid = verifiedToken
+      ? verifyEmailVerifiedToken(verifiedToken, body.email)
+      : false;
 
-    if (!isOtpTokenValid && body.captchaToken && body.captchaCode) {
-      const captchaResult = verifyCaptcha(body.captchaCode, body.captchaToken);
-      if (!captchaResult.valid) {
-        return NextResponse.json(
-          { error: captchaResult.error || "Incorrect verification code. Please check and retry." },
-          { status: 400 }
-        );
-      }
-    }
-
-    // Validation checks
-    if (!body.name || !body.email || !body.phone) {
+    if (!isOtpTokenValid) {
       return NextResponse.json(
-        { error: "Name, email, and phone number are required." },
+        {
+          error:
+            "Email OTP verification is missing, expired, or belongs to a different email address. Please verify OTP for this email again.",
+        },
         { status: 400 }
       );
     }

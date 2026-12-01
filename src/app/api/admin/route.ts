@@ -6,6 +6,7 @@ import {
   isGoogleConfigured,
 } from "@/lib/storage";
 import { APP_CONFIG } from "@/lib/config";
+import { sendStatusUpdateEmail } from "@/lib/email";
 import {
   verifyCaptcha,
   checkRateLimit,
@@ -190,9 +191,20 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Registration record not found." }, { status: 404 });
     }
 
+    let emailResult: { sent: boolean; error?: string } = { sent: false };
+    if (action === "approve") {
+      emailResult = await sendStatusUpdateEmail(updated, "approved", req.nextUrl.origin);
+    } else if (action === "reject") {
+      emailResult = await sendStatusUpdateEmail(updated, "rejected", req.nextUrl.origin);
+    } else if (action === "confirm_payment") {
+      emailResult = await sendStatusUpdateEmail(updated, "confirmed", req.nextUrl.origin);
+    }
+
     return NextResponse.json({
       success: true,
       message: `Action "${action}" completed successfully.`,
+      emailSent: emailResult.sent,
+      emailError: emailResult.error,
       registration: updated,
     });
   } catch (error: unknown) {

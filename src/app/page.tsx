@@ -27,6 +27,8 @@ import CaptchaBox from "@/components/CaptchaBox";
 export default function RegistrationPage() {
   const router = useRouter();
   const [step, setStep] = useState<number>(1);
+  const [checkingStep, setCheckingStep] = useState<boolean>(false);
+  const [existingEmailId, setExistingEmailId] = useState<string>("");
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [submitSuccess, setSubmitSuccess] = useState<any>(null);
   const [errorMsg, setErrorMsg] = useState<string>("");
@@ -83,11 +85,27 @@ export default function RegistrationPage() {
     { num: 4, label: "OTP & Submit", shortLabel: "Submit", icon: ShieldCheck },
   ];
 
+  const resetOtpState = () => {
+    setOtpSent(false);
+    setEnteredOtp("");
+    setIsOtpVerified(false);
+    setOtpVerifiedToken("");
+    setOtpMsg("");
+    setDevOtpCode("");
+    setCaptchaCode("");
+    setCaptchaError("");
+  };
+
   const handleChange = (
     e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>
   ) => {
     const { name, value } = e.target;
     setFormData((prev) => ({ ...prev, [name]: value }));
+    if (name === "email") {
+      setExistingEmailId("");
+      setErrorMsg("");
+      resetOtpState();
+    }
   };
 
   const compressImageIfNeeded = (file: File): Promise<string> => {
@@ -204,7 +222,10 @@ export default function RegistrationPage() {
         }
       } else {
         setOtpMsg(data.error || "Failed to send OTP.");
-        if (data.error && data.error.toLowerCase().includes("captcha")) {
+        if (data.existingId) {
+          setExistingEmailId(data.existingId);
+        }
+        if (data.error && data.error.toLowerCase().includes("verification")) {
           setCaptchaError(data.error);
         }
       }
@@ -267,6 +288,12 @@ export default function RegistrationPage() {
 
       const data = await res.json();
       if (!res.ok) {
+        if (data.existingId) {
+          setExistingEmailId(data.existingId);
+        }
+        if (res.status === 400 && data.error?.toLowerCase().includes("otp")) {
+          resetOtpState();
+        }
         throw new Error(data.error || "Registration submission failed.");
       }
 
@@ -308,13 +335,32 @@ export default function RegistrationPage() {
     return null;
   };
 
-  const nextStep = () => {
+  const nextStep = async () => {
     setErrorMsg("");
+    setExistingEmailId("");
     if (step === 1) {
       const err = validateStep1();
       if (err) {
         setErrorMsg(err);
         return;
+      }
+      setCheckingStep(true);
+      try {
+        const res = await fetch(
+          `/api/check-email?email=${encodeURIComponent(formData.email.trim())}`
+        );
+        const data = await res.json();
+        if (data.exists) {
+          setExistingEmailId(data.id || "");
+          setErrorMsg(
+            `An entry with email "${formData.email.trim()}" is already registered (ID: ${data.id}). Track your status on the Status & Pay page or use a different email.`
+          );
+          return;
+        }
+      } catch {
+        // Proceed if check fails temporarily; final submit checks again
+      } finally {
+        setCheckingStep(false);
       }
     } else if (step === 2) {
       const err = validateStep2();
@@ -518,9 +564,20 @@ export default function RegistrationPage() {
         {errorMsg && (
           <div className="mb-6 p-3.5 sm:p-4 rounded-xl bg-red-500/15 border border-red-500/40 text-red-300 text-xs sm:text-sm flex items-start gap-3">
             <AlertCircle className="w-5 h-5 flex-shrink-0 mt-0.5 text-red-400" />
-            <div>
-              <p className="font-semibold">Action Required</p>
-              <p className="text-xs text-red-200 mt-0.5">{errorMsg}</p>
+            <div className="space-y-2 flex-1">
+              <div>
+                <p className="font-semibold">Action Required</p>
+                <p className="text-xs text-red-200 mt-0.5">{errorMsg}</p>
+              </div>
+              {existingEmailId && (
+                <button
+                  type="button"
+                  onClick={() => router.push(`/status?id=${encodeURIComponent(existingEmailId)}`)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#C97B36] text-white text-xs font-bold hover:bg-[#b86d2b] transition"
+                >
+                  Open Status & Payment ({existingEmailId}) <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -1042,8 +1099,21 @@ export default function RegistrationPage() {
                   <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#C97B36]/20 text-[#C97B36] flex items-center justify-center flex-shrink-0">
                     <Mail className="w-4 h-4 sm:w-5 sm:h-5" />
                   </div>
-                  <div className="min-w-0">
-                    <h3 className="text-xs sm:text-sm font-bold text-white">Email Verification Code</h3>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-xs sm:text-sm font-bold text-white">Email Verification Code</h3>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          resetOtpState();
+                          setErrorMsg("");
+                          setStep(1);
+                        }}
+                        className="text-[11px] font-mono text-[#C97B36] hover:underline font-bold"
+                      >
+                        Change Email
+                      </button>
+                    </div>
                     <p className="text-[11px] sm:text-xs text-gray-400 truncate">
                       Sending OTP to: <strong className="text-[#C97B36] font-mono">{formData.email}</strong>
                     </p>
@@ -1096,7 +1166,7 @@ export default function RegistrationPage() {
                           </button>
                           <button
                             type="button"
-                            onClick={handleSendOtp}
+                            onClick={resetOtpState}
                             disabled={otpLoading}
                             className="px-4 py-2.5 sm:py-3 rounded-xl bg-white/10 text-gray-300 text-xs font-semibold hover:bg-white/15 transition"
                           >
@@ -1156,9 +1226,10 @@ export default function RegistrationPage() {
               <button
                 type="button"
                 onClick={nextStep}
-                className="w-full sm:w-auto px-6 sm:px-8 py-2.5 sm:py-3 rounded-xl bg-[#C97B36] text-white text-sm font-bold hover:bg-[#b86d2b] transition shadow-md shadow-[#C97B36]/20 flex items-center justify-center gap-2"
+                disabled={checkingStep}
+                className="w-full sm:w-auto px-6 sm:px-8 py-2.5 sm:py-3 rounded-xl bg-[#C97B36] text-white text-sm font-bold hover:bg-[#b86d2b] transition shadow-md shadow-[#C97B36]/20 flex items-center justify-center gap-2 disabled:opacity-50"
               >
-                Continue <ArrowRight className="w-4 h-4" />
+                {checkingStep ? "Checking Email..." : <>Continue <ArrowRight className="w-4 h-4" /></>}
               </button>
             ) : (
               <button

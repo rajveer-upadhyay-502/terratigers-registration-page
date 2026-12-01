@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { sendEmailOtp } from "@/lib/otp";
 import { verifyCaptcha, checkRateLimit } from "@/lib/captcha";
+import { getRegistrationByEmail } from "@/lib/storage";
 
 export async function POST(req: NextRequest) {
   try {
@@ -10,6 +11,18 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         { error: "Valid email address is required" },
         { status: 400 }
+      );
+    }
+
+    // Check if email is already registered before issuing OTP
+    const existing = await getRegistrationByEmail(email);
+    if (existing) {
+      return NextResponse.json(
+        {
+          error: `This email is already registered under ID ${existing.id}. Track your entry on the Status & Pay page instead.`,
+          existingId: existing.id,
+        },
+        { status: 409 }
       );
     }
 
@@ -42,7 +55,8 @@ export async function POST(req: NextRequest) {
       ...(result.devOtp ? { devOtp: result.devOtp } : {}),
     });
 
-    // Store signed challenge token in HttpOnly cookie so verification works across serverless instances
+    // Clear any stale verified-email cookie from an earlier email and store new challenge
+    response.cookies.delete("tt_otp_verified");
     response.cookies.set("tt_otp_challenge", result.challengeToken, {
       httpOnly: true,
       sameSite: "lax",

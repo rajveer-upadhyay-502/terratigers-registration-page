@@ -2,8 +2,7 @@ import crypto from "crypto";
 import fs from "fs";
 import os from "os";
 import path from "path";
-import nodemailer from "nodemailer";
-import { APP_CONFIG } from "./config";
+import { isSmtpConfigured, sendMailSafe } from "./email";
 
 interface OtpEntry {
   otp: string;
@@ -175,11 +174,7 @@ export async function sendEmailOtp(
   map[normalizedEmail] = { otp, expiresAt };
   saveOtpMap(map);
 
-  const isSmtpConfigured = Boolean(
-    APP_CONFIG.smtp.host && APP_CONFIG.smtp.user && APP_CONFIG.smtp.pass
-  );
-
-  if (!isSmtpConfigured) {
+  if (!isSmtpConfigured()) {
     console.log(`[TERRATIGERS OTP DEV MODE] OTP for ${normalizedEmail}: ${otp}`);
     return {
       success: true,
@@ -189,49 +184,37 @@ export async function sendEmailOtp(
     };
   }
 
-  try {
-    const transporter = nodemailer.createTransport({
-      host: APP_CONFIG.smtp.host,
-      port: APP_CONFIG.smtp.port,
-      secure: APP_CONFIG.smtp.port === 465,
-      auth: {
-        user: APP_CONFIG.smtp.user,
-        pass: APP_CONFIG.smtp.pass,
-      },
-    });
-
-    await transporter.sendMail({
-      from: APP_CONFIG.smtp.from,
-      to: normalizedEmail,
-      subject: `Your TERRATIGERS 2026 Verification Code: ${otp}`,
-      html: `
-        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; background-color: #0f1115; color: #ffffff; padding: 30px; border-radius: 8px;">
-          <h1 style="color: #C97B36; margin-bottom: 10px; font-size: 24px;">TERRA TIGERS MOTORSPORTS</h1>
-          <p style="font-size: 16px; color: #e0e0e0;">Verification Code for Championship Registration</p>
-          <div style="background-color: #1a1e28; border: 1px solid #C97B36; padding: 20px; border-radius: 6px; text-align: center; margin: 25px 0;">
-            <span style="font-size: 36px; font-weight: bold; letter-spacing: 8px; color: #C97B36;">${otp}</span>
-          </div>
-          <p style="font-size: 14px; color: #a0a0a0;">This code is valid for 10 minutes. Please do not share this OTP with anyone.</p>
-          <hr style="border: 0; border-top: 1px solid #2a2e3d; margin: 25px 0;" />
-          <p style="font-size: 12px; color: #707070;">TERRA TIGERS Off-Road & Motorsport Championship 2026</p>
+  const mailRes = await sendMailSafe({
+    to: normalizedEmail,
+    subject: `Your TERRATIGERS 2026 Verification Code: ${otp}`,
+    html: `
+      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; background-color: #0f1115; color: #ffffff; padding: 30px; border-radius: 8px;">
+        <h1 style="color: #C97B36; margin-bottom: 10px; font-size: 24px;">TERRA TIGERS MOTORSPORTS</h1>
+        <p style="font-size: 16px; color: #e0e0e0;">Verification Code for Championship Registration</p>
+        <div style="background-color: #1a1e28; border: 1px solid #C97B36; padding: 20px; border-radius: 6px; text-align: center; margin: 25px 0;">
+          <span style="font-size: 36px; font-weight: bold; letter-spacing: 8px; color: #C97B36;">${otp}</span>
         </div>
-      `,
-    });
+        <p style="font-size: 14px; color: #a0a0a0;">This code is valid for 10 minutes. Please do not share this OTP with anyone.</p>
+        <hr style="border: 0; border-top: 1px solid #2a2e3d; margin: 25px 0;" />
+        <p style="font-size: 12px; color: #707070;">TERRA TIGERS Off-Road & Motorsport Championship 2026</p>
+      </div>
+    `,
+  });
 
+  if (mailRes.sent) {
     return {
       success: true,
       message: "Verification OTP has been sent to your email address.",
       challengeToken,
     };
-  } catch (error: unknown) {
-    console.error("[OTP Email Error]:", error);
-    return {
-      success: true,
-      message: `Email delivery unavailable; fallback OTP is: ${otp}`,
-      devOtp: otp,
-      challengeToken,
-    };
   }
+
+  return {
+    success: true,
+    message: `Email delivery unavailable; fallback OTP is: ${otp}`,
+    devOtp: otp,
+    challengeToken,
+  };
 }
 
 export function verifyEmailOtp(
