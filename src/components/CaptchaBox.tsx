@@ -6,9 +6,14 @@ import { RefreshCw, ShieldCheck, CheckCircle2 } from "lucide-react";
 interface CaptchaBoxProps {
   onValueChange: (token: string, code: string) => void;
   error?: string;
+  refreshTrigger?: number;
 }
 
-export default function CaptchaBox({ onValueChange, error }: CaptchaBoxProps) {
+export default function CaptchaBox({
+  onValueChange,
+  error,
+  refreshTrigger,
+}: CaptchaBoxProps) {
   const [token, setToken] = useState<string>("");
   const [svgUrl, setSvgUrl] = useState<string>("");
   const [userCode, setUserCode] = useState<string>("");
@@ -17,7 +22,7 @@ export default function CaptchaBox({ onValueChange, error }: CaptchaBoxProps) {
   const fetchNewChallenge = async () => {
     setLoading(true);
     try {
-      const res = await fetch("/api/captcha");
+      const res = await fetch("/api/captcha", { cache: "no-store" });
       const data = await res.json();
       if (data.token && data.svgDataUrl) {
         setToken(data.token);
@@ -34,7 +39,7 @@ export default function CaptchaBox({ onValueChange, error }: CaptchaBoxProps) {
 
   useEffect(() => {
     fetchNewChallenge();
-  }, []);
+  }, [refreshTrigger]);
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const val = e.target.value.toUpperCase();

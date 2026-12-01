@@ -53,6 +53,7 @@ export default function AdminPage() {
 
   // Action status message
   const [actionMsg, setActionMsg] = useState<{ type: "success" | "error"; text: string } | null>(null);
+  const [actionLoading, setActionLoading] = useState<boolean>(false);
 
   const fetchAdminData = async (
     pinToUse?: string,
@@ -76,6 +77,9 @@ export default function AdminPage() {
 
       const data = await res.json();
       if (!res.ok) {
+        if (res.status === 401) {
+          sessionStorage.removeItem("tt_admin_pin");
+        }
         throw new Error(data.error || "Authentication failed. Invalid Admin PIN.");
       }
 
@@ -115,6 +119,8 @@ export default function AdminPage() {
     id: string,
     reason?: string
   ) => {
+    if (actionLoading) return;
+    setActionLoading(true);
     try {
       const res = await fetch("/api/admin", {
         method: "POST",
@@ -150,6 +156,8 @@ export default function AdminPage() {
       fetchAdminData();
     } catch (err: any) {
       setActionMsg({ type: "error", text: err.message || "Failed to execute action." });
+    } finally {
+      setActionLoading(false);
     }
   };
 
@@ -226,12 +234,13 @@ export default function AdminPage() {
   };
 
   const filteredRegistrations = registrations.filter((r) => {
+    const q = search.toLowerCase();
     const matchesSearch =
-      r.name.toLowerCase().includes(search.toLowerCase()) ||
-      r.email.toLowerCase().includes(search.toLowerCase()) ||
-      r.id.toLowerCase().includes(search.toLowerCase()) ||
-      r.vehiclePlateNumber.toLowerCase().includes(search.toLowerCase()) ||
-      r.vehicleName.toLowerCase().includes(search.toLowerCase());
+      (r.name || "").toLowerCase().includes(q) ||
+      (r.email || "").toLowerCase().includes(q) ||
+      (r.id || "").toLowerCase().includes(q) ||
+      (r.vehiclePlateNumber || "").toLowerCase().includes(q) ||
+      (r.vehicleName || "").toLowerCase().includes(q);
 
     const matchesStatus = statusFilter === "ALL" || r.status === statusFilter;
     const matchesCategory = categoryFilter === "ALL" || r.category === categoryFilter;
@@ -677,14 +686,16 @@ export default function AdminPage() {
                         {r.status === "PENDING_VERIFICATION" && (
                           <>
                             <button
+                              disabled={actionLoading}
                               onClick={() => handleAction("approve", r.id)}
-                              className="px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black font-bold text-[11px] shadow-sm flex items-center gap-1 font-mono"
+                              className="px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black font-bold text-[11px] shadow-sm flex items-center gap-1 font-mono disabled:opacity-50"
                             >
                               <Check className="w-3 h-3" /> Approve
                             </button>
                             <button
+                              disabled={actionLoading}
                               onClick={() => setRejectModalRecord(r)}
-                              className="px-2.5 py-1 rounded-lg bg-red-500/20 hover:bg-red-500/30 text-red-300 border border-red-500/40 font-semibold text-[11px] font-mono"
+                              className="px-2.5 py-1 rounded-lg bg-red-500/20 hover:bg-red-500/30 text-red-300 border border-red-500/40 font-semibold text-[11px] font-mono disabled:opacity-50"
                             >
                               Reject
                             </button>
@@ -693,8 +704,9 @@ export default function AdminPage() {
 
                         {r.status === "PAYMENT_PENDING_VERIFICATION" && (
                           <button
+                            disabled={actionLoading}
                             onClick={() => handleAction("confirm_payment", r.id)}
-                            className="px-2.5 py-1 rounded-lg bg-[#C97B36] hover:bg-[#b86d2b] text-white font-extrabold text-[11px] shadow-sm flex items-center gap-1 font-mono"
+                            className="px-2.5 py-1 rounded-lg bg-[#C97B36] hover:bg-[#b86d2b] text-white font-extrabold text-[11px] shadow-sm flex items-center gap-1 font-mono disabled:opacity-50"
                           >
                             <CheckCircle className="w-3 h-3" /> Confirm Slot
                           </button>
@@ -864,10 +876,10 @@ export default function AdminPage() {
               </button>
               <button
                 onClick={() => handleAction("reject", rejectModalRecord.id, rejectionReason)}
-                disabled={!rejectionReason.trim()}
+                disabled={actionLoading || !rejectionReason.trim()}
                 className="px-4 py-2 rounded-lg bg-red-500 hover:bg-red-400 text-black text-xs font-bold disabled:opacity-50"
               >
-                Confirm Rejection
+                {actionLoading ? "Rejecting..." : "Confirm Rejection"}
               </button>
             </div>
           </div>

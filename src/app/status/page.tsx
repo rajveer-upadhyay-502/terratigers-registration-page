@@ -36,6 +36,7 @@ function StatusContent() {
   const [captchaToken, setCaptchaToken] = useState<string>("");
   const [captchaCode, setCaptchaCode] = useState<string>("");
   const [captchaError, setCaptchaError] = useState<string>("");
+  const [captchaRefresh, setCaptchaRefresh] = useState<number>(0);
 
   // Payment Submission State
   const [utrNumber, setUtrNumber] = useState<string>("");
@@ -45,7 +46,7 @@ function StatusContent() {
   const [paymentSuccessMsg, setPaymentSuccessMsg] = useState<string>("");
   const [copiedUpi, setCopiedUpi] = useState<boolean>(false);
 
-  const fetchStatus = async (searchTerm: string) => {
+  const fetchStatus = async (searchTerm: string, verifyChallenge = false) => {
     if (!searchTerm.trim()) return;
     setLoading(true);
     setErrorMsg("");
@@ -53,11 +54,18 @@ function StatusContent() {
 
     try {
       const isEmail = searchTerm.includes("@");
-      const url = isEmail
+      const base = isEmail
         ? `/api/status?email=${encodeURIComponent(searchTerm.trim())}`
         : `/api/status?id=${encodeURIComponent(searchTerm.trim().toUpperCase())}`;
+      const url = verifyChallenge ? `${base}&verify=1` : base;
 
-      const res = await fetch(url);
+      const headers: Record<string, string> = {};
+      if (verifyChallenge) {
+        headers["x-captcha-token"] = captchaToken;
+        headers["x-captcha-code"] = captchaCode;
+      }
+
+      const res = await fetch(url, { headers });
       const data = await res.json();
 
       if (!res.ok) {
@@ -71,6 +79,9 @@ function StatusContent() {
       setRecord(null);
       setErrorMsg(err.message || "Failed to find registration.");
     } finally {
+      if (verifyChallenge) {
+        setCaptchaRefresh((prev) => prev + 1);
+      }
       setLoading(false);
     }
   };
@@ -89,12 +100,16 @@ function StatusContent() {
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!query.trim()) {
+      setErrorMsg("Please enter a Registration ID or Email Address.");
+      return;
+    }
     if (!captchaCode || captchaCode.trim().length < 5) {
       setCaptchaError("Please enter the verification code shown below.");
       return;
     }
     setCaptchaError("");
-    fetchStatus(query);
+    fetchStatus(query, true);
   };
 
   const handleScreenshotChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -179,6 +194,9 @@ function StatusContent() {
       }
 
       setPaymentSuccessMsg("Payment details submitted successfully! Stewards will verify bank credit and confirm your entry.");
+      setUtrNumber("");
+      setScreenshotBase64("");
+      setScreenshotFileName("");
       await fetchStatus(record.id);
     } catch (err: any) {
       setErrorMsg(err.message || "Payment submission failed.");
@@ -233,6 +251,7 @@ function StatusContent() {
           </div>
 
           <CaptchaBox
+            refreshTrigger={captchaRefresh}
             onValueChange={(t, c) => {
               setCaptchaToken(t);
               setCaptchaCode(c);

@@ -37,6 +37,7 @@ export default function RegistrationPage() {
   const [captchaToken, setCaptchaToken] = useState<string>("");
   const [captchaCode, setCaptchaCode] = useState<string>("");
   const [captchaError, setCaptchaError] = useState<string>("");
+  const [captchaRefresh, setCaptchaRefresh] = useState<number>(0);
 
   // OTP State
   const [otpSent, setOtpSent] = useState<boolean>(false);
@@ -94,6 +95,7 @@ export default function RegistrationPage() {
     setDevOtpCode("");
     setCaptchaCode("");
     setCaptchaError("");
+    setCaptchaRefresh((prev) => prev + 1);
   };
 
   const handleChange = (
@@ -156,8 +158,8 @@ export default function RegistrationPage() {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (!file.type.startsWith("image/") && file.size > 3 * 1024 * 1024) {
-      alert("PDF size exceeds 3MB limit. Please upload a smaller PDF or clear photo.");
+    if (!file.type.startsWith("image/") && file.size > 1.5 * 1024 * 1024) {
+      alert("PDF size exceeds 1.5MB limit. Please upload a smaller PDF or a clear photo.");
       return;
     }
 
@@ -309,11 +311,16 @@ export default function RegistrationPage() {
     if (!formData.name.trim()) return "Please enter your full name.";
     if (!formData.email.trim() || !formData.email.includes("@"))
       return "Please enter a valid email address.";
-    if (!formData.phone.trim() || formData.phone.length < 10)
+    const phoneDigits = formData.phone.replace(/\D/g, "");
+    if (phoneDigits.length < 10)
       return "Please enter a valid 10-digit phone number.";
+    const ageNum = parseInt(formData.age, 10);
+    if (!formData.age || isNaN(ageNum) || ageNum < 18 || ageNum > 85)
+      return "Please enter a valid age (minimum 18 years).";
     if (!formData.dob) return "Please enter your date of birth.";
-    if (!formData.emergencyContactName || !formData.emergencyContactNumber)
-      return "Please enter emergency contact name and phone number.";
+    const emergDigits = formData.emergencyContactNumber.replace(/\D/g, "");
+    if (!formData.emergencyContactName.trim() || emergDigits.length < 10)
+      return "Please enter emergency contact name and a valid 10-digit phone number.";
     return null;
   };
 
@@ -330,6 +337,8 @@ export default function RegistrationPage() {
     if (!formData.drivingLicenseFileBase64)
       return "Please upload your Driving License document/photo.";
     if (!formData.insurancePolicyNumber.trim()) return "Please enter your Insurance Policy number.";
+    if (!formData.insuranceExpiryDate)
+      return "Please enter your Insurance Policy expiry date.";
     if (!formData.insuranceFileBase64)
       return "Please upload your Insurance Paper document/photo.";
     return null;
@@ -1125,6 +1134,7 @@ export default function RegistrationPage() {
                     {/* Verification Code */}
                     {!otpSent && (
                       <CaptchaBox
+                        refreshTrigger={captchaRefresh}
                         onValueChange={(tok, code) => {
                           setCaptchaToken(tok);
                           setCaptchaCode(code);

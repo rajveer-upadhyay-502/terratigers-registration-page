@@ -37,15 +37,19 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Verify challenge if provided
-    if (captchaToken && captchaCode) {
-      const captchaResult = verifyCaptcha(captchaCode, captchaToken);
-      if (!captchaResult.valid) {
-        return NextResponse.json(
-          { error: captchaResult.error || "Incorrect verification code. Please check and retry." },
-          { status: 400 }
-        );
-      }
+    // Require and verify security verification code
+    if (!captchaToken || !captchaCode) {
+      return NextResponse.json(
+        { error: "Please enter the verification code shown below." },
+        { status: 400 }
+      );
+    }
+    const captchaResult = verifyCaptcha(captchaCode, captchaToken);
+    if (!captchaResult.valid) {
+      return NextResponse.json(
+        { error: captchaResult.error || "Incorrect verification code. Please check and retry." },
+        { status: 400 }
+      );
     }
 
     const result = await sendEmailOtp(email);

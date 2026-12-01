@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getRegistrationByEmail, getRegistrationById } from "@/lib/storage";
 import { generateUpiPayment } from "@/lib/upi";
 import { APP_CONFIG } from "@/lib/config";
-import { checkRateLimit } from "@/lib/captcha";
+import { checkRateLimit, verifyCaptcha } from "@/lib/captcha";
 
 export async function GET(req: NextRequest) {
   try {
@@ -19,6 +19,19 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const email = searchParams.get("email");
     const id = searchParams.get("id");
+    const requireCaptcha = searchParams.get("verify") === "1";
+
+    if (requireCaptcha) {
+      const captchaToken = req.headers.get("x-captcha-token") || "";
+      const captchaCode = req.headers.get("x-captcha-code") || "";
+      const captchaResult = verifyCaptcha(captchaCode, captchaToken);
+      if (!captchaResult.valid) {
+        return NextResponse.json(
+          { error: captchaResult.error || "Incorrect verification code. Please try again." },
+          { status: 400 }
+        );
+      }
+    }
 
     if (!email && !id) {
       return NextResponse.json(

@@ -323,7 +323,10 @@ async function readFromGoogleSheet(): Promise<RegistrationRecord[] | null> {
       .filter((r) => r && r[0] && String(r[0]).trim() !== "")
       .map((r) => rowToRecord(r.map((cell) => String(cell ?? ""))));
 
-    records.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    records.sort(
+      (a, b) =>
+        (new Date(b.createdAt).getTime() || 0) - (new Date(a.createdAt).getTime() || 0)
+    );
     writeLocalRegistrations(records);
     return records;
   } catch (err) {
@@ -352,11 +355,29 @@ async function saveFileToSheetStore(
       chunks.push(rawBase64.slice(i, i + SHEET_CHUNK_SIZE));
     }
 
-    const row = [fileKey, fileName, mimeType, new Date().toISOString(), ...chunks];
-
-    await sheets.spreadsheets.values.append({
+    const existing = await sheets.spreadsheets.values.get({
       spreadsheetId: sheetId,
-      range: `${FILES_SHEET_TITLE}!A:DZ`,
+      range: `${FILES_SHEET_TITLE}!A:A`,
+    });
+    const rows = existing.data.values || [];
+    const targetRow = rows.length + 1;
+
+    const row = [fileKey, fileName, mimeType, new Date().toISOString(), ...chunks];
+    const lastColLetter = (colNum: number) => {
+      let s = "";
+      let n = colNum;
+      while (n > 0) {
+        const m = (n - 1) % 26;
+        s = String.fromCharCode(65 + m) + s;
+        n = Math.floor((n - m) / 26);
+      }
+      return s;
+    };
+
+    const endCol = lastColLetter(row.length);
+    await sheets.spreadsheets.values.update({
+      spreadsheetId: sheetId,
+      range: `${FILES_SHEET_TITLE}!A${targetRow}:${endCol}${targetRow}`,
       valueInputOption: "RAW",
       requestBody: { values: [row] },
     });
@@ -588,17 +609,15 @@ async function syncToGoogleSheet(record: RegistrationRecord): Promise<void> {
     const sheetId = APP_CONFIG.google.sheetId;
     const sheetTitle = await ensureSpreadsheetStructure(sheets, sheetId, false);
 
-    // Check if header row exists
+    // Ensure every header cell A1:AF1 matches expected schema (prevents blank-column table splits)
     const headerCheck = await sheets.spreadsheets.values.get({
       spreadsheetId: sheetId,
       range: `${sheetTitle}!A1:AF1`,
     });
 
-    if (
-      !headerCheck.data.values ||
-      headerCheck.data.values.length === 0 ||
-      headerCheck.data.values[0].length < SHEET_HEADERS.length
-    ) {
+    const headerRow = headerCheck.data.values?.[0] || [];
+    const headersMatch = SHEET_HEADERS.every((h, idx) => headerRow[idx] === h);
+    if (!headersMatch) {
       await sheets.spreadsheets.values.update({
         spreadsheetId: sheetId,
         range: `${sheetTitle}!A1:AF1`,
@@ -609,30 +628,23 @@ async function syncToGoogleSheet(record: RegistrationRecord): Promise<void> {
 
     const row = recordToRow(record);
 
-    // Find if row with this ID already exists
+    // Read all populated rows across A:AF so explicit row updates never shift columns
     const allRows = await sheets.spreadsheets.values.get({
       spreadsheetId: sheetId,
-      range: `${sheetTitle}!A:A`,
+      range: `${sheetTitle}!A:AF`,
     });
 
     const existingRows = allRows.data.values || [];
-    const rowIndex = existingRows.findIndex((r) => r[0] === record.id);
+    const rowIndex = existingRows.findIndex((r) => r && r[0] === record.id);
+    const targetRow =
+      rowIndex > -1 ? rowIndex + 1 : Math.max(existingRows.length, 1) + 1;
 
-    if (rowIndex > -1) {
-      await sheets.spreadsheets.values.update({
-        spreadsheetId: sheetId,
-        range: `${sheetTitle}!A${rowIndex + 1}:AF${rowIndex + 1}`,
-        valueInputOption: "USER_ENTERED",
-        requestBody: { values: [row] },
-      });
-    } else {
-      await sheets.spreadsheets.values.append({
-        spreadsheetId: sheetId,
-        range: `${sheetTitle}!A:AF`,
-        valueInputOption: "USER_ENTERED",
-        requestBody: { values: [row] },
-      });
-    }
+    await sheets.spreadsheets.values.update({
+      spreadsheetId: sheetId,
+      range: `${sheetTitle}!A${targetRow}:AF${targetRow}`,
+      valueInputOption: "RAW",
+      requestBody: { values: [row] },
+    });
   } catch (err) {
     console.error("[Google Sheets Sync Error]:", err);
   }

@@ -141,10 +141,10 @@ export function verifyCaptcha(userInput: string, token: string): { valid: boolea
 
     // Verify cryptographic signature
     const expectedSignature = createSignature(cleanInput, timestamp);
-    const isValid = crypto.timingSafeEqual(
-      Buffer.from(signature, "hex"),
-      Buffer.from(expectedSignature, "hex")
-    );
+    const sigBuf = Buffer.from(signature, "hex");
+    const expBuf = Buffer.from(expectedSignature, "hex");
+    const isValid =
+      sigBuf.length === expBuf.length && crypto.timingSafeEqual(sigBuf, expBuf);
 
     if (!isValid) {
       return { valid: false, error: "Incorrect verification code. Please try again." };
